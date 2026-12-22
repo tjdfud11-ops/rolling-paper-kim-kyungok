@@ -35,7 +35,8 @@ async function parse(res) {
 export async function listNotes() {
   const url =
     `${BASE}/rest/v1/rolling_paper_notes_public` +
-    `?select=id,author,message,color,created_at,updated_at&order=created_at.asc`;
+    `?select=id,author,message,color,slot_index,created_at,updated_at` +
+    `&order=slot_index.asc.nullsfirst,created_at.asc`;
   const res = await fetch(url, { headers: authHeaders(), cache: 'no-store' });
   const data = await parse(res);
   return Array.isArray(data) ? data : [];
@@ -54,23 +55,25 @@ async function rpc(name, args) {
   return data;
 }
 
-export async function createNote({ author, message, color, pin }) {
+export async function createNote({ author, message, color, pin, slotIndex = null }) {
   const data = await rpc('rp_create_note', {
     p_author: author,
     p_message: message,
     p_color: color,
     p_pin: pin || '',
+    p_slot_index: slotIndex,
   });
-  return data.note;
+  return { note: data.note, slotReassigned: data.slot_reassigned === true };
 }
 
-export async function updateNote({ id, pin, author, message, color }) {
+export async function updateNote({ id, pin, author, message, color, slotIndex = null }) {
   const data = await rpc('rp_update_note', {
     p_id: id,
     p_pin: pin || '',
     p_author: author,
     p_message: message,
     p_color: color,
+    p_slot_index: slotIndex,
   });
   return data.note;
 }

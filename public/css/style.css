@@ -478,7 +478,8 @@ button { font-family: inherit; }
 
 .field input[type="text"],
 .field input[type="password"],
-.field textarea {
+.field textarea,
+.field select {
   width: 100%;
   padding: 11px 13px;
   border: 1.5px solid #ddd6c2;
@@ -490,10 +491,13 @@ button { font-family: inherit; }
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
+.field select { cursor: pointer; }
+
 .field textarea { resize: vertical; min-height: 96px; line-height: 1.55; }
 
 .field input:focus,
-.field textarea:focus {
+.field textarea:focus,
+.field select:focus {
   outline: none;
   border-color: #3d7a5d;
   box-shadow: 0 0 0 3px rgba(61, 122, 93, 0.16);
@@ -799,7 +803,8 @@ button { font-family: inherit; }
   .note.txt-xs .note-message { font-size: 8pt; }
   .note-author { font-size: 8.5pt; margin-top: 1.5mm; }
 
-  .note.placeholder { display: none; }
+  /* 인쇄에서는 빈 자리 테두리만 감추고, 포스트잇은 원래 자리(칸 번호)에 그대로 둔다. */
+  .note.placeholder { visibility: hidden; }
 
   .board-footer { font-size: 8.5pt; margin-top: 1mm; }
 }

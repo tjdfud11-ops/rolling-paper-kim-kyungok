@@ -70,14 +70,16 @@ function noteColor(color) {
    렌더링
    -------------------------------------------------------------------------- */
 
-function buildNoteElement(note, index) {
+function buildNoteElement(note, slotNumber) {
+  const idx = Math.max(0, slotNumber - 1);
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = `note note-${noteColor(note.color)} ${sizeClass(note.message.length)}`.trim();
-  btn.style.setProperty('--tilt', `${TILTS[index % TILTS.length]}deg`);
+  btn.style.setProperty('--tilt', `${TILTS[idx % TILTS.length]}deg`);
   btn.dataset.id = note.id;
+  btn.dataset.slot = String(slotNumber);
   if (highlightId === note.id) btn.classList.add('just-added');
-  btn.setAttribute('aria-label', `${note.author}님이 남긴 포스트잇. 눌러서 보기·수정·삭제`);
+  btn.setAttribute('aria-label', `${slotNumber}번 자리. ${note.author}님이 남긴 포스트잇. 눌러서 보기·수정·삭제`);
 
   if (isMine(note.id)) {
     const badge = document.createElement('span');
@@ -99,16 +101,18 @@ function buildNoteElement(note, index) {
   return btn;
 }
 
-function buildPlaceholder(slotIndex) {
+function buildPlaceholder(slotNumber) {
+  const idx = Math.max(0, slotNumber - 1);
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'note placeholder';
-  btn.style.setProperty('--tilt', `${TILTS[slotIndex % TILTS.length]}deg`);
-  btn.setAttribute('aria-label', `${slotIndex + 1}번째 빈 포스트잇 자리. 눌러서 글 남기기`);
+  btn.dataset.slot = String(slotNumber);
+  btn.style.setProperty('--tilt', `${TILTS[idx % TILTS.length]}deg`);
+  btn.setAttribute('aria-label', `${slotNumber}번 빈 포스트잇 자리. 눌러서 글 남기기`);
 
   const num = document.createElement('span');
   num.className = 'ph-num';
-  num.textContent = String(slotIndex + 1);
+  num.textContent = String(slotNumber);
 
   const plus = document.createElement('span');
   plus.className = 'ph-plus';
@@ -121,20 +125,75 @@ function buildPlaceholder(slotIndex) {
 
   btn.append(num, plus, text);
   btn.addEventListener('click', () =>
-    openWriteModal({ color: COLORS[slotIndex % COLORS.length].key })
+    openWriteModal({ slot: slotNumber, color: COLORS[idx % COLORS.length].key })
   );
   return btn;
+}
+
+// 자리 번호(1..) → 포스트잇
+function slotMap() {
+  const map = new Map();
+  notes.forEach((note) => {
+    const s = Number(note.slot_index);
+    if (Number.isInteger(s) && s >= 1) map.set(s, note);
+  });
+  return map;
+}
+
+// 12칸 보드 안의 빈 자리 목록 (1..12)
+function emptySlotsInBoard(map = slotMap()) {
+  const out = [];
+  for (let s = 1; s <= TARGET; s += 1) {
+    if (!map.has(s)) out.push(s);
+  }
+  return out;
+}
+
+// 서버의 자동 배정과 같은 규칙: 가장 낮은 빈 양의 정수 (12칸이 다 차면 13, 14...)
+function firstAvailableSlot(map = slotMap()) {
+  const empties = emptySlotsInBoard(map);
+  if (empties.length) return empties[0];
+  let s = TARGET + 1;
+  while (map.has(s)) s += 1;
+  return s;
+}
+
+// 서버에서 받은 목록을 자리 번호 순서로 정리한다.
+function normalizeNotes(list) {
+  const items = list.map((note) => {
+    const s = Number(note.slot_index);
+    return { ...note, slot_index: Number.isInteger(s) && s >= 1 ? s : null };
+  });
+  // 자리 번호가 비어 있는 예전 데이터가 있어도 겹치지 않게 빈 번호를 채워 준다.
+  const used = new Set(items.filter((n) => n.slot_index != null).map((n) => n.slot_index));
+  let next = 1;
+  items
+    .filter((n) => n.slot_index == null)
+    .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+    .forEach((n) => {
+      while (used.has(next)) next += 1;
+      n.slot_index = next;
+      used.add(next);
+    });
+  return items.sort((a, b) => a.slot_index - b.slot_index);
 }
 
 function render() {
   const grid = els.grid;
   grid.textContent = '';
 
-  notes.forEach((note, i) => grid.appendChild(buildNoteElement(note, i)));
+  const map = slotMap();
+  let maxSlot = TARGET;
+  map.forEach((_, s) => {
+    if (s > maxSlot) maxSlot = s;
+  });
 
-  const empty = Math.max(0, TARGET - notes.length);
-  for (let j = 0; j < empty; j += 1) {
-    grid.appendChild(buildPlaceholder(notes.length + j));
+  // 1번부터 12번(점유된 자리가 12번보다 크면 그 자리까지)을 자리 번호 그대로 그린다.
+  // 빈 자리는 그 자리에 그대로 클릭 가능한 빈칸으로 남는다.
+  for (let s = 1; s <= maxSlot; s += 1) {
+    const note = map.get(s);
+    if (note) grid.appendChild(buildNoteElement(note, s));
+    else grid.appendChild(buildPlaceholder(s));
   }
 
   const count = notes.length;
@@ -165,7 +224,7 @@ async function refresh({ initial = false } = {}) {
   if (refreshing) return;
   refreshing = true;
   try {
-    const list = await listNotes();
+    const list = normalizeNotes(await listNotes());
     const changed = JSON.stringify(list) !== JSON.stringify(notes);
     notes = list;
     loaded = true;
@@ -257,9 +316,30 @@ function formatDate(iso) {
    글쓰기 / 수정 모달
    -------------------------------------------------------------------------- */
 
-function openWriteModal({ color = 'yellow', note = null, pin = '' } = {}) {
+function openWriteModal({ color = 'yellow', note = null, pin = '', slot = null } = {}) {
   const editing = !!note;
-  let selectedColor = noteColor(color);
+  const map = slotMap();
+
+  // 자리 선택지: 새 글은 빈 자리들(12칸이 다 찼으면 다음 빈 번호), 수정은 지금 자리 + 빈 자리들
+  let slotOptions;
+  let initialSlot;
+  if (editing) {
+    const raw = Number(note.slot_index);
+    const current = Number.isInteger(raw) && raw >= 1 ? raw : firstAvailableSlot(map);
+    const empties = emptySlotsInBoard(map).filter((s) => s !== current);
+    slotOptions = [...new Set([current, ...empties])].sort((a, b) => a - b);
+    initialSlot = current;
+  } else {
+    const empties = emptySlotsInBoard(map);
+    slotOptions = empties.length ? empties : [firstAvailableSlot(map)];
+    const requested = Number(slot);
+    initialSlot = Number.isInteger(requested) && slotOptions.includes(requested) ? requested : slotOptions[0];
+  }
+
+  let selectedColor = editing
+    ? noteColor(color)
+    : (slot != null ? noteColor(color) : COLORS[(initialSlot - 1) % COLORS.length].key);
+  let colorTouched = editing;
 
   openModal((modal) => {
     modal.innerHTML = `
@@ -271,6 +351,15 @@ function openWriteModal({ color = 'yellow', note = null, pin = '' } = {}) {
           : '김경옥 선생님께 전하고 싶은 마음을 적어 주세요.'
       }</p>
       <form novalidate>
+        <div class="field">
+          <label for="f-slot">${editing ? '자리 위치' : '붙일 자리'}</label>
+          <select id="f-slot" aria-label="${editing ? '포스트잇 자리 위치' : '포스트잇을 붙일 자리'}">${slotOptions
+            .map((s) => `<option value="${s}"${s === initialSlot ? ' selected' : ''}>${s}번 자리${editing && s === initialSlot ? ' (지금 자리)' : ''}</option>`)
+            .join('')}</select>
+          <p class="help">${editing
+            ? '비어 있는 다른 자리로 옮길 수 있어요.'
+            : '빈 자리를 고르면 그 번호 자리에 포스트잇이 붙어요.'}</p>
+        </div>
         <div class="field">
           <label for="f-author">작성자 <span class="count" id="authorCount"></span></label>
           <input type="text" id="f-author" maxlength="${MAX_AUTHOR}" autocomplete="name" placeholder="예) 3학년 1반, 김○○ 드림">
@@ -297,12 +386,13 @@ function openWriteModal({ color = 'yellow', note = null, pin = '' } = {}) {
         <p class="form-error" id="formError" role="alert" hidden></p>
         <div class="modal-actions">
           <button type="button" class="btn btn-ghost" data-act="cancel">취소</button>
-          <button type="submit" class="btn btn-primary">${editing ? '수정 저장' : '포스트잇 붙이기'}</button>
+          <button type="submit" class="btn btn-primary">${editing ? '수정 저장' : `${initialSlot}번 자리에 붙이기`}</button>
         </div>
       </form>
     `;
 
     const form = modal.querySelector('form');
+    const slotSelect = modal.querySelector('#f-slot');
     const authorInput = modal.querySelector('#f-author');
     const msgInput = modal.querySelector('#f-message');
     const pinInput = modal.querySelector('#f-pin');
@@ -332,20 +422,35 @@ function openWriteModal({ color = 'yellow', note = null, pin = '' } = {}) {
     msgInput.addEventListener('input', updateCounts);
 
     // 색상 선택
+    const applyColor = (key) => {
+      selectedColor = COLOR_KEYS.includes(key) ? key : 'yellow';
+      picker.querySelectorAll('.swatch').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b.dataset.color === selectedColor));
+      });
+    };
     COLOR_KEYS.forEach((key) => {
       const meta = COLORS.find((c) => c.key === key);
       const sw = document.createElement('button');
       sw.type = 'button';
       sw.className = `swatch sw-${key}`;
+      sw.dataset.color = key;
       sw.setAttribute('aria-label', `${meta.name} 포스트잇`);
       sw.setAttribute('aria-pressed', String(key === selectedColor));
       sw.addEventListener('click', () => {
-        selectedColor = key;
-        picker.querySelectorAll('.swatch').forEach((b) => {
-          b.setAttribute('aria-pressed', String(b === sw));
-        });
+        colorTouched = true;
+        applyColor(key);
       });
       picker.appendChild(sw);
+    });
+
+    // 자리 선택
+    slotSelect.addEventListener('change', () => {
+      const s = Number(slotSelect.value);
+      if (!editing) {
+        submitBtn.textContent = `${s}번 자리에 붙이기`;
+        // 색상을 직접 고르지 않았다면 그 자리 번호의 기본 색상으로 맞춰 준다.
+        if (!colorTouched) applyColor(COLORS[(Math.max(1, s) - 1) % COLORS.length].key);
+      }
     });
 
     const showError = (msg) => {
@@ -382,16 +487,26 @@ function openWriteModal({ color = 'yellow', note = null, pin = '' } = {}) {
         return;
       }
 
+      const slotVal = Number(slotSelect.value);
+      const chosenSlot = Number.isInteger(slotVal) && slotVal >= 1 ? slotVal : null;
+
       submitBtn.disabled = true;
       try {
         if (editing) {
-          await updateNote({ id: note.id, pin: pinVal, author, message, color: selectedColor });
+          const prevSlot = Number(note.slot_index);
+          await updateNote({ id: note.id, pin: pinVal, author, message, color: selectedColor, slotIndex: chosenSlot });
           highlightId = note.id;
           closeModal();
-          toast('포스트잇을 수정했어요.');
+          if (chosenSlot != null && chosenSlot !== prevSlot) {
+            toast(`포스트잇을 수정하고 ${chosenSlot}번 자리로 옮겼어요.`);
+          } else {
+            toast('포스트잇을 수정했어요.');
+          }
           await refresh({ initial: true });
         } else {
-          const created = await createNote({ author, message, color: selectedColor, pin: pinVal });
+          const { note: created, slotReassigned } = await createNote({
+            author, message, color: selectedColor, pin: pinVal, slotIndex: chosenSlot,
+          });
           if (pinVal) {
             myNotes[created.id] = pinVal;
             saveMyNotes(myNotes);
@@ -399,7 +514,9 @@ function openWriteModal({ color = 'yellow', note = null, pin = '' } = {}) {
           try { localStorage.setItem(AUTHOR_KEY, author); } catch { /* ignore */ }
           highlightId = created.id;
           closeModal();
-          toast('포스트잇을 붙였어요! 🎉');
+          toast(slotReassigned
+            ? `${chosenSlot}번 자리는 이미 채워져서 ${created.slot_index}번 자리에 붙였어요.`
+            : `${created.slot_index}번 자리에 포스트잇을 붙였어요! 🎉`);
           await refresh({ initial: true });
         }
         setTimeout(() => { highlightId = null; }, 4000);
@@ -470,7 +587,9 @@ function openViewModal(note) {
     `;
 
     modal.querySelector('.preview-wrap').appendChild(buildPreview(note));
-    modal.querySelector('.modal-meta').textContent = `작성일 ${formatDate(note.created_at)}`;
+    const slotNum = Number(note.slot_index);
+    modal.querySelector('.modal-meta').textContent =
+      `${Number.isInteger(slotNum) && slotNum >= 1 ? `${slotNum}번 자리 · ` : ''}작성일 ${formatDate(note.created_at)}`;
 
     const pinInput = modal.querySelector('#v-pin');
     const errorBox = modal.querySelector('#viewError');
