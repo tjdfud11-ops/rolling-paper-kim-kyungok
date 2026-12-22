@@ -22,7 +22,7 @@
 public/
   index.html
   css/style.css
-  js/config.js     Supabase 주소·공개(anon) 키
+  config.js        Supabase 주소·공개(anon) 키
   js/api.js        REST/RPC 데이터 레이어
   js/app.js        UI 로직
 supabase/
