@@ -14,7 +14,6 @@ const TARGET = 12;
 const TILTS = [-1.8, 1.4, -1.2, 2.0, 1.6, -2.1, 1.3, -1.5, 2.2, -1.9, 1.7, -1.3];
 const MAX_AUTHOR = 20;
 const MAX_MESSAGE = 200;
-const ADMIN_PIN = '1234';
 const MY_KEY = 'rp_my_notes_v1';
 const AUTHOR_KEY = 'rp_last_author_v1';
 const POLL_MS = 5000;
@@ -570,5 +569,3 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('focus', () => refresh());
 
-// 관리자 PIN 은 RPC가 검증한다 (참고용 상수)
-void ADMIN_PIN;
