@@ -17,7 +17,8 @@
 - 작성자 / 응원 메시지 / 색상 / 선택 4자리 비밀번호로 글 남기기
 - 내 글이나 관리자 PIN(`1234`)으로 수정·삭제 (이 기기에서 남긴 글은 기기 기억으로 바로 수정 가능)
 - 5초마다 자동 새로고침으로 다른 사람이 남긴 글도 실시간에 가깝게 반영
-- `🖨️ 인쇄 / PDF 저장` — A4 가로 한 장에 칠판이 꽉 차게 인쇄 (`screenshots/rolling-paper-print-sample.pdf`)
+- `🖨️ 인쇄 / PDF 저장` — A4 가로 한 장에 칠판이 꽉 차게 인쇄 (`screenshots/rolling-paper-print-fixed.pdf`)
+  - 인쇄에서는 포스트잇 높이를 고정하지 않아 긴 글도 잘리지 않고 끝까지 보입니다(내용에 맞춰 카드가 늘어남). 한 장에 다 들어가지 않을 만큼 길면 포스트잇 단위로 다음 장에 자연스럽게 이어집니다.
 
 ## 구조
 
@@ -30,7 +31,7 @@ public/
   js/app.js        UI 로직
 supabase/
   rolling_paper.sql   테이블·공개 뷰·PIN 검증 RPC (SQL Editor에서 실행)
-screenshots/         완성 화면 · 인쇄 PDF 예시
+screenshots/         완성 화면 · 인쇄 PDF/PNG 예시 (12개 글이 다 찬 인쇄 결과)
 vercel.json
 ```
 
